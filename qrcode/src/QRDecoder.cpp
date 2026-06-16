@@ -9,6 +9,20 @@ QRDecoder::~QRDecoder()
 {
 }
 
+// Helper function to read N bits out of the bitstream starting at a given index
+int readBitsFromStream(const std::vector<bool> &stream, int &bitIndex, int numBits)
+{
+    int value = 0;
+    for (int i = 0; i < numBits; ++i)
+    {
+        if (bitIndex >= stream.size())
+            break; // Safeguard against over-reading
+        value = (value << 1) | stream[bitIndex];
+        bitIndex++;
+    }
+    return value;
+}
+
 // Helper to check if a specific coordinate belongs to a finder/separator zone
 bool isData(int row, int col, int version)
 {
@@ -22,6 +36,10 @@ bool isData(int row, int col, int version)
     // Bottom-Left
     if (row >= (size - 8) && col <= 8)
         return false;
+    // Timing patterns (row 6)
+    if (row == 6)
+        return false;
+
     return true;
 }
 
@@ -173,14 +191,14 @@ int QRDecoder::getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &b
         +---+---+
 
     NOTE: The Length of the message depends on the encoding mode and version according to this table:
-    * +------------------+-----------+--------------+
-    * |  Encoding Mode   | Version 1 | Versions 2-4 |
-    * +------------------+-----------+--------------+
-    * | NUMERIC          |  10 bits  |   10 bits    |
-    * | ALPHANUMERIC     |   9 bits  |    9 bits    |
-    * | BYTE (Binary)    |   8 bits  |   16 bits    |
-    * | KANJI            |   8 bits  |   10 bits    |
-    * +------------------+-----------+--------------+
+    * +------------------+---------------+
+    * |  Encoding Mode   |  Versions 1–9 |
+    * +------------------+---------------+
+    * | NUMERIC          |    10 bits    |
+    * | ALPHANUMERIC     |    9 bits     |
+    * | BYTE (Binary)    |    8 bits     |
+    * | KANJI            |    8 bits     |
+    * +------------------+---------------+
     */
 
     int bitsToRead = 0;
@@ -188,12 +206,9 @@ int QRDecoder::getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &b
         bitsToRead = 10;
     else if (mode == encodingModeType::ALPHANUMERIC)
         bitsToRead = 9;
-    else if (mode == encodingModeType::BYTE)
-        bitsToRead = (version == 1) ? 8 : 16;
-    else if (mode == encodingModeType::KANJI)
-        bitsToRead = (version == 1) ? 8 : 10;
+    else if (mode == encodingModeType::BYTE || mode == encodingModeType::KANJI)
+        bitsToRead = 8;
 
-    std::println("Bits to read for length: {}", bitsToRead);
     int size = bitmap->height();
     int lengthValue = 0;
     int bitsCollected = 0;
@@ -210,7 +225,6 @@ int QRDecoder::getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &b
 
             bool rawBit = bitmap->get(activeCol, row);
             bool unmaskedBit = unmaskPixel(row, activeCol, pattern, rawBit);
-            printf("Reading bit at (col=%d, row=%d): raw=%d, unmasked=%d\n", col, row, rawBit, unmaskedBit);
             lengthValue = (lengthValue << 1) | unmaskedBit;
             bitsCollected++;
         }
@@ -220,15 +234,81 @@ int QRDecoder::getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &b
     return lengthValue;
 }
 
+std::vector<bool> QRDecoder::readDataBits(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, maskPattern pattern, int version)
+{
+    std::vector<bool> bitStream;
+    int size = bitmap->height();
+    bool up = true; // Start by moving upwards
+
+    // Loop through columns in pairs (right to left)
+    for (int col = size - 1; col > 0; col -= 2)
+    {
+        // Skip the vertical timing pattern column (always Column 6)
+        if (col == 6)
+        {
+            col--;
+        }
+
+        // Determine the row boundaries and step direction
+        int rowStart = up ? size - 1 : 0;
+        int rowEnd = up ? -1 : size;
+        int rowStep = up ? -1 : 1;
+
+        for (int row = rowStart; row != rowEnd; row += rowStep)
+        {
+            // Each column pair consists of 'col' and 'col - 1'
+            for (int i = 0; i < 2; ++i)
+            {
+                int currentCol = col - i;
+
+                // Only read if it's a valid data module
+                if (isData(row, currentCol, version))
+                {
+                    bool rawBit = bitmap->get(currentCol, row);
+                    bool unmaskedBit = unmaskPixel(row, currentCol, pattern, rawBit);
+                    bitStream.push_back(unmaskedBit);
+                }
+            }
+        }
+        // Change vertical direction for the next column pair
+        up = !up;
+    }
+
+    return bitStream;
+}
+
 void QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap)
 {
     maskPattern pattern = getMaskPattern(bitmap);
-    std::println("Mask Pattern MOOOO: {}", static_cast<int>(pattern));
-    encodingModeType mode = getEncodingMode(bitmap, pattern);
     errorCorrectionLevel level = getErrorCorrectionLevel(bitmap);
     int currentVersion = (bitmap->height() - 17) / 4;
-    int length = getMessageLength(bitmap, mode, pattern, currentVersion);
 
-    std::println("Encoding Mode: {}", static_cast<int>(mode));
+    // -----
+    // 1. Extract EVERYTHING into a single sequential bit stream
+    std::vector<bool> bitStream = readDataBits(bitmap, pattern, currentVersion);
+    int bitIndex = 0; // Our parsing cursor
+
+    // 2. Read 4 bits for Encoding Mode
+    int modeValue = readBitsFromStream(bitStream, bitIndex, 4);
+    encodingModeType mode = static_cast<encodingModeType>(modeValue);
+
+    // 3. Determine how many bits represent the message length
+    int bitsToReadForLength = 0;
+    if (mode == encodingModeType::NUMERIC)
+        bitsToReadForLength = 10;
+    else if (mode == encodingModeType::ALPHANUMERIC)
+        bitsToReadForLength = 9;
+    else if (mode == encodingModeType::BYTE || mode == encodingModeType::KANJI)
+        bitsToReadForLength = 8;
+
+    int length = readBitsFromStream(bitStream, bitIndex, bitsToReadForLength);
+
+        std::println("Encoding Mode: {}", static_cast<int>(modeValue));
     std::println("Message Length: {}", length);
+
+    //=============================================
+    printf("--------------------------------------------------\n");
+
+    std::println("Mask Pattern: {}", static_cast<int>(pattern));
+    std::println("Error Correction Level: {}", static_cast<int>(level));
 }

@@ -66,14 +66,14 @@ int main(int argc, char **argv)
     decoder.decode(std::move(bitmap));
 
     // You can compare your results using the solution below.
-    // ReaderOptions options;
-    // options.tryHarder(false)
-    //     .tryRotate(false)
-    //     .tryInvert(false)
-    //     .tryDownscale(false)
-    //     .maxNumberOfSymbols(1)
-    //     .isPure(true)
-    //     .returnErrors(true);
-    // auto barcodes = ReadBarcodes(image, options);
-    // std::println("{}", barcodes[0].text());
+    ReaderOptions options;
+    options.tryHarder(false)
+        .tryRotate(false)
+        .tryInvert(false)
+        .tryDownscale(false)
+        .maxNumberOfSymbols(1)
+        .isPure(true)
+        .returnErrors(true);
+    auto barcodes = ReadBarcodes(image, options);
+    std::println("{}", barcodes[0].text());
 }
