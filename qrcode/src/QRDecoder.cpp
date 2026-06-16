@@ -63,3 +63,27 @@ errorCorrectionLevel QRDecoder::getErrorCorrectionLevel(const std::shared_ptr<co
                                               (bitmap->get(8, 1) << 0));
     return level;
 }
+
+maskPattern QRDecoder::getMaskPattern(const std::shared_ptr<const ZXing::BitMatrix> &bitmap)
+{
+    // For version 1, the mask pattern is located at (8,2)(8,3)(8,4)
+    /*
+                  2   3   4
+                +---+---+---+
+            8   | x | y | z |
+                +---+---+---+
+            x y z
+            0 0 0 -> PATTERN000
+            0 0 1 -> PATTERN001
+            ...
+            1 1 1 -> PATTERN111
+
+    */
+
+    // NOTE : maybe error happens if the mask pattern is not valid
+    // Handle later.
+    maskPattern pattern;
+    pattern = static_cast<maskPattern>((bitmap->get(8, 2) << 2) |
+                                       (bitmap->get(8, 3) << 1) |
+                                       (bitmap->get(8, 4) << 0));
+}
