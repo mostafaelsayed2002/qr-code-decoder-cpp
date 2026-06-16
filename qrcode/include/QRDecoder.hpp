@@ -6,11 +6,11 @@
 
 enum class encodingModeType
 {
-    END_OF_MESSAGE, // 0000
-    NUMERIC,        // 0001
-    ALPHANUMERIC,   // 0010
-    BYTE = 4,       // 0100
-    KANJI = 8,      // 1000
+    END_OF_MESSAGE, // 0000 0
+    NUMERIC,        // 0001 1
+    ALPHANUMERIC,   // 0010 2
+    BYTE = 4,       // 0100 4
+    KANJI = 8,      // 1000 8
 
 };
 
@@ -37,7 +37,7 @@ enum class maskPattern
 class QRDecoder
 {
 
-    encodingModeType QRDecoder::getEncodingMode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, maskPattern pattern);
+    encodingModeType getEncodingMode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, maskPattern pattern);
     errorCorrectionLevel getErrorCorrectionLevel(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
     maskPattern getMaskPattern(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
     int getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, encodingModeType mode, maskPattern pattern, int version);

@@ -10,49 +10,63 @@ QRDecoder::~QRDecoder()
 }
 
 // Helper to check if a specific coordinate belongs to a finder/separator zone
-bool isFunctionPattern(int row, int col, int version)
+bool isData(int row, int col, int version)
 {
-    if (row <= 8 && col <= 8)
-        return true; // Top-Left
     int size = 17 + (version * 4);
+    // Top-Left
+    if (row <= 8 && col <= 8)
+        return false;
+    // Top-Right
     if (row <= 8 && col >= (size - 8))
-        return true; // Top-Right
+        return false;
+    // Bottom-Left
     if (row >= (size - 8) && col <= 8)
-        return true; // Bottom-Left
-    return false;
+        return false;
+    return true;
 }
 
 // Helper function to evaluate the 8 dynamic mask pattern conditions
 bool unmaskPixel(int row, int col, maskPattern pattern, bool rawBit)
 {
+    int i = row;
+    int j = col;
     bool maskCondition = false;
+
     switch (pattern)
     {
-    case maskPattern::PATTERN000:
-        maskCondition = ((row + col) % 2 == 0);
+    case maskPattern::PATTERN000: // Binary 000
+        maskCondition = ((i + j) % 2 == 0);
         break;
-    case maskPattern::PATTERN001:
-        maskCondition = (row % 2 == 0);
+
+    case maskPattern::PATTERN001: // Binary 001
+        maskCondition = (i % 2 == 0);
         break;
-    case maskPattern::PATTERN010:
-        maskCondition = (col % 3 == 0);
+
+    case maskPattern::PATTERN010: // Binary 010
+        maskCondition = (j % 3 == 0);
         break;
-    case maskPattern::PATTERN011:
-        maskCondition = ((row + col) % 3 == 0);
+
+    case maskPattern::PATTERN011: // Binary 011
+        maskCondition = ((i + j) % 3 == 0);
         break;
-    case maskPattern::PATTERN100:
-        maskCondition = (((row / 2) + (col / 3)) % 2 == 0);
+
+    case maskPattern::PATTERN100: // Binary 100
+        maskCondition = ((i / 2 + j / 3) % 2 == 0);
         break;
-    case maskPattern::PATTERN101:
-        maskCondition = (((row * col) % 2) + ((row * col) % 3) == 0);
+
+    case maskPattern::PATTERN101: // Binary 101
+        maskCondition = (((i * j) % 2 + (i * j) % 3) == 0);
         break;
-    case maskPattern::PATTERN110:
-        maskCondition = ((((row * col) % 2) + ((row * col) % 3)) % 2 == 0);
+
+    case maskPattern::PATTERN110: // Binary 110
+        maskCondition = ((((i * j) % 3 + i * j) % 2) == 0);
         break;
-    case maskPattern::PATTERN111:
-        maskCondition = ((((row + col) % 2) + ((row * col) % 3)) % 2 == 0);
+
+    case maskPattern::PATTERN111: // Binary 111
+        maskCondition = ((((i * j) % 3 + i + j) % 2) == 0);
         break;
     }
+
     return rawBit ^ maskCondition;
 }
 
@@ -155,16 +169,20 @@ int QRDecoder::getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &b
         +---+---+
     17  | 4 | 3 |
         +---+---+
-    18  | 2 | 1 |  <- Character Count STARTS here (Bit 1 is MSB at 20,18)
+    18  | 2 | 1 |  <- Character Count STARTS here (Bit 1 is MSB)
         +---+---+
-        The Length of the message depends on the encoding mode and version according to this table:
 
-
-
-
-
-
+    NOTE: The Length of the message depends on the encoding mode and version according to this table:
+    * +------------------+-----------+--------------+
+    * |  Encoding Mode   | Version 1 | Versions 2-4 |
+    * +------------------+-----------+--------------+
+    * | NUMERIC          |  10 bits  |   10 bits    |
+    * | ALPHANUMERIC     |   9 bits  |    9 bits    |
+    * | BYTE (Binary)    |   8 bits  |   16 bits    |
+    * | KANJI            |   8 bits  |   10 bits    |
+    * +------------------+-----------+--------------+
     */
+
     int bitsToRead = 0;
     if (mode == encodingModeType::NUMERIC)
         bitsToRead = 10;
@@ -172,80 +190,45 @@ int QRDecoder::getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &b
         bitsToRead = 9;
     else if (mode == encodingModeType::BYTE)
         bitsToRead = (version == 1) ? 8 : 16;
+    else if (mode == encodingModeType::KANJI)
+        bitsToRead = (version == 1) ? 8 : 10;
 
+    std::println("Bits to read for length: {}", bitsToRead);
     int size = bitmap->height();
     int lengthValue = 0;
     int bitsCollected = 0;
 
-    // Start exactly on Row 18, Column 20 (tracking upwards)
+    // Start tracking right above the 4-bit mode indicator
     int row = size - 3;
     int col = size - 1;
-    bool movingUp = true;
 
     while (bitsCollected < bitsToRead)
     {
-        int currentCol = col;
-
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; i < 2 && bitsCollected < bitsToRead; ++i)
         {
-            int activeCol = currentCol - i;
+            int activeCol = col - i;
 
-            if (!isFunctionPattern(row, activeCol, version))
-            {
-                bool rawBit = bitmap->get(activeCol, row);
-                bool unmaskedBit = unmaskPixel(row, activeCol, pattern, rawBit);
-
-                lengthValue = (lengthValue << 1) | unmaskedBit;
-                bitsCollected++;
-
-                if (bitsCollected == bitsToRead)
-                    break;
-            }
+            bool rawBit = bitmap->get(activeCol, row);
+            bool unmaskedBit = unmaskPixel(row, activeCol, pattern, rawBit);
+            printf("Reading bit at (col=%d, row=%d): raw=%d, unmasked=%d\n", col, row, rawBit, unmaskedBit);
+            lengthValue = (lengthValue << 1) | unmaskedBit;
+            bitsCollected++;
         }
 
-        if (bitsCollected == bitsToRead)
-            break;
-
-        if (movingUp)
-        {
-            row--;
-            if (row < 0)
-            {
-                row = 0;
-                col -= 2;
-                movingUp = false;
-            }
-        }
-        else
-        {
-            row++;
-            if (row >= size)
-            {
-                row = size - 1;
-                col -= 2;
-                movingUp = true;
-            }
-        }
+        row--;
     }
-
     return lengthValue;
 }
 
 void QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap)
 {
-
-    // Steps
-    // 1. get the Level of error correction and mode (numeric, alphanumeric, byte) from the format information
-
-    // encodingModeType mode = getEncodingMode(bitmap);
-    errorCorrectionLevel level = getErrorCorrectionLevel(bitmap);
     maskPattern pattern = getMaskPattern(bitmap);
+    std::println("Mask Pattern MOOOO: {}", static_cast<int>(pattern));
+    encodingModeType mode = getEncodingMode(bitmap, pattern);
+    errorCorrectionLevel level = getErrorCorrectionLevel(bitmap);
+    int currentVersion = (bitmap->height() - 17) / 4;
+    int length = getMessageLength(bitmap, mode, pattern, currentVersion);
 
-    // 2. get the mask pattern
-    // 3. get error correction for mask pattern and level of error correction
-    // 4. read and unmask the data bits
-    // 5. convert it to human readable format (ASCII) and print it out.
-
-    std::println("bitmap: {}", bitmap->height());
-    std::println("bitmap: {}", bitmap->width());
+    std::println("Encoding Mode: {}", static_cast<int>(mode));
+    std::println("Message Length: {}", length);
 }
