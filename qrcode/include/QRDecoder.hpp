@@ -39,10 +39,12 @@ class QRDecoder
     encodingModeType getEncodingMode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
     errorCorrectionLevel getErrorCorrectionLevel(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
     maskPattern getMaskPattern(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
+    int getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, encodingModeType mode);
 
 public:
     QRDecoder();
     ~QRDecoder();
+    void decode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
 };
 
 #endif

@@ -87,3 +87,36 @@ maskPattern QRDecoder::getMaskPattern(const std::shared_ptr<const ZXing::BitMatr
                                        (bitmap->get(8, 3) << 1) |
                                        (bitmap->get(8, 4) << 0));
 }
+
+int getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, encodingModeType mode)
+{
+
+    if (mode == encodingModeType::NUMERIC)
+    {
+    }
+    else if (mode == encodingModeType::ALPHANUMERIC)
+    {
+    }
+    else if (mode == encodingModeType::BYTE)
+    {
+    }
+}
+
+void QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap)
+{
+
+    // Steps
+    // 1. get the Level of error correction and mode (numeric, alphanumeric, byte) from the format information
+
+    encodingModeType mode = getEncodingMode(bitmap);
+    errorCorrectionLevel level = getErrorCorrectionLevel(bitmap);
+    maskPattern pattern = getMaskPattern(bitmap);
+
+    // 2. get the mask pattern
+    // 3. get error correction for mask pattern and level of error correction
+    // 4. read and unmask the data bits
+    // 5. convert it to human readable format (ASCII) and print it out.
+
+    std::println("bitmap: {}", bitmap->height());
+    std::println("bitmap: {}", bitmap->width());
+}
