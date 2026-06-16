@@ -10,20 +10,28 @@
 #include <ranges>
 #include <string>
 
+/**
+ New Includes
+**/
+
+#include "QRDecoder.hpp"
+
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
 using namespace ZXing;
 
-int main(int argc, char** argv) {
-    if (argc != 2) {
+int main(int argc, char **argv)
+{
+    if (argc != 2)
+    {
         std::cerr << "Usage: qrcode <image>\n";
         return 1;
     }
     std::string filePath = argv[1];
     int width, height, channels;
 
-    std::unique_ptr<stbi_uc, void (*)(void*)> buffer(
+    std::unique_ptr<stbi_uc, void (*)(void *)> buffer(
         stbi_load(filePath.c_str(), &width, &height, &channels, 0),
         stbi_image_free);
     auto ImageFormatFromChannels =
@@ -44,14 +52,18 @@ int main(int argc, char** argv) {
     // Draw bitmap to show that it is exactly the QR Code we read in.
     // You can delete this code.
     std::println("bitmap:");
-    for (auto i : std::views::iota(0, 21)) {
-        for (auto j : std::views::iota(0, 21)) {
+    for (auto i : std::views::iota(0, 21))
+    {
+        for (auto j : std::views::iota(0, 21))
+        {
             bitmap->get(j, i) == true ? std::print("■ ") : std::print("  ");
         }
         std::println("");
     }
 
     // You decoder goes here.
+    QRDecoder decoder;
+    decoder.decode(std::move(bitmap));
 
     // You can compare your results using the solution below.
     // ReaderOptions options;
