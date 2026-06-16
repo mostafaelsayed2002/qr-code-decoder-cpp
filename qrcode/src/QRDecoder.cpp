@@ -145,18 +145,25 @@ maskPattern QRDecoder::getMaskPattern(const std::shared_ptr<const ZXing::BitMatr
 int QRDecoder::getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, encodingModeType mode, maskPattern pattern, int version)
 {
     /*
-        Col:  19  20
-            +---+---+
-        14  | 8 | 7 |  <- Byte Mode (V1) End Boundary
-            +---+---+
-        15  | 6 | 5 |
-            +---+---+
-        16  | 4 | 3 |
-            +---+---+
-        17  | 2 | 1 |
-            +---+---+
-        18  |...|...|  <- Character Count Starts Here (MSB first)
-            +---+---+
+    Col:  19  20
+        +---+---+
+    14  |...|...|
+        +---+---+
+    15  | 8 | 7 |  <- Byte Mode (V1) length ends here (Bit 8)
+        +---+---+
+    16  | 6 | 5 |
+        +---+---+
+    17  | 4 | 3 |
+        +---+---+
+    18  | 2 | 1 |  <- Character Count STARTS here (Bit 1 is MSB at 20,18)
+        +---+---+
+        The Length of the message depends on the encoding mode and version according to this table:
+
+
+
+
+
+
     */
     int bitsToRead = 0;
     if (mode == encodingModeType::NUMERIC)
