@@ -1,10 +1,38 @@
-
-
 #ifndef QRDECODER_HPP
 #define QRDECODER_HPP
 
 #include <memory>
 #include <BitMatrix.h>
+
+enum class encodingModeType
+{
+    END_OF_MESSAGE, // 0000
+    NUMERIC,        // 0001
+    ALPHANUMERIC,   // 0010
+    BYTE = 4,       // 0100
+    KANJI = 8,      // 1000
+
+};
+
+enum class errorCorrectionLevel
+{
+    H, // 00  30%
+    Q, // 01  25%
+    M, // 00  15%
+    L  // 11  7%
+};
+
+enum class maskPattern
+{
+    PATTERN000,
+    PATTERN001,
+    PATTERN010,
+    PATTERN011,
+    PATTERN100,
+    PATTERN101,
+    PATTERN110,
+    PATTERN111
+};
 
 class QRDecoder
 {
