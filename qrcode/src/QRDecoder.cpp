@@ -27,6 +27,8 @@ int readBitsFromStream(const std::vector<bool> &stream, int &bitIndex, int numBi
 bool isData(int row, int col, int version)
 {
     int size = 17 + (version * 4);
+
+    // 1. Finder Patterns + Separators (8x8 regions)
     // Top-Left
     if (row <= 8 && col <= 8)
         return false;
@@ -36,9 +38,29 @@ bool isData(int row, int col, int version)
     // Bottom-Left
     if (row >= (size - 8) && col <= 8)
         return false;
-    // Timing patterns (row 6)
-    if (row == 6)
+
+    // 2. Timing patterns (Row 6 and Column 6)
+    if (row == 6 || col == 6)
         return false;
+
+    // 3. Extra Alignment Pattern (Only for Version 2 and above)
+    if (version >= 2)
+    {
+        int center = 0;
+        if (version == 2)
+            center = 18;
+        else if (version == 3)
+            center = 22;
+        else if (version == 4)
+            center = 26;
+
+        // The alignment pattern is 5x5, so it spans center-2 to center+2
+        if (row >= (center - 2) && row <= (center + 2) &&
+            col >= (center - 2) && col <= (center + 2))
+        {
+            return false;
+        }
+    }
 
     return true;
 }
