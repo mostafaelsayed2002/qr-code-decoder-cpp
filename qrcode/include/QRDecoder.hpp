@@ -5,6 +5,7 @@
 #include <vector>
 #include <string>
 #include <BitMatrix.h>
+#include <gtest/gtest_prod.h>
 
 enum class EncodingMode
 {
@@ -38,6 +39,16 @@ enum class MaskPattern
 class QRDecoder
 {
 private:
+    // --- Google Test Friends ---
+    FRIEND_TEST(QRDecoderTest, IdentifiesDataModules);
+    FRIEND_TEST(QRDecoderTest, UnmasksPixelsCorrectly);
+    FRIEND_TEST(QRDecoderTest, ReadsBitsCorrectly);
+    FRIEND_TEST(QRDecoderTest, ExtractsFormatInfo);
+
+    FRIEND_TEST(QRDecoderTest, ExtractsEncodingMode);
+    FRIEND_TEST(QRDecoderTest, ExtractsMessageLength);
+    FRIEND_TEST(QRDecoderTest, BuildsNumericMessage);
+
     // --- Grid Layout Constants ---
     static constexpr int BASE_MODULE_SIZE = 17;
     static constexpr int MODULE_STEP_PER_VERSION = 4;
