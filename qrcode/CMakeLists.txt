@@ -9,6 +9,7 @@ FetchContent_MakeAvailable(ZXing)
 
 zxing_add_package_stb()
 
-add_executable(qrcode main.cpp)
+add_executable(qrcode main.cpp src/QRDecoder.cpp)
+target_include_directories(qrcode PRIVATE include)
 target_compile_features(qrcode PRIVATE "cxx_std_${PROJECT_CXX_STANDARD}")
 target_link_libraries(qrcode PRIVATE ZXing::ZXing stb::stb)
