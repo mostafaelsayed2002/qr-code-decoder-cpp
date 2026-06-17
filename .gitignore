@@ -1,0 +1,8 @@
+*.code-workspace
+
+*.DS_Store
+*.pdf
+
+.vscode/
+/build
+*.json
