@@ -88,7 +88,7 @@ bool unmaskPixel(int row, int col, maskPattern pattern, bool rawBit)
     return rawBit ^ maskCondition;
 }
 
-encodingModeType QRDecoder::getEncodingMode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, maskPattern pattern)
+encodingModeType QRDecoder::getEncodingMode(const std::vector<bool> &bitStream, maskPattern pattern, int &bitIndex)
 {
     /* getEncodingMode(bitmap, Mask used)
         Col:  19  20
@@ -97,19 +97,140 @@ encodingModeType QRDecoder::getEncodingMode(const std::shared_ptr<const ZXing::B
             +---+---+
         20  | 2 | 1 |  <- Bit 1 (MSB)
             +---+---+
-
-        Mapping to get(col, row):
-        - Bit 1 (MSB) -> bitmap->get(20, 20)
-        - Bit 2       -> bitmap->get(19, 20)
-        - Bit 3       -> bitmap->get(20, 19)
-        - Bit 4 (LSB) -> bitmap->get(19, 19)
     */
-    bool bit1 = unmaskPixel(20, 20, pattern, bitmap->get(20, 20));
-    bool bit2 = unmaskPixel(20, 19, pattern, bitmap->get(19, 20));
-    bool bit3 = unmaskPixel(19, 20, pattern, bitmap->get(20, 19));
-    bool bit4 = unmaskPixel(19, 19, pattern, bitmap->get(19, 19));
 
-    return static_cast<encodingModeType>((bit1 << 3) | (bit2 << 2) | (bit3 << 1) | (bit4 << 0));
+    int modeValue = readBitsFromStream(bitStream, bitIndex, 4);
+    return static_cast<encodingModeType>(modeValue);
+}
+
+int QRDecoder::getMessageLength(const std::vector<bool> &bitStream, maskPattern pattern, encodingModeType mode, int &bitIndex)
+{
+    /*
+    Col:  19  20
+        +---+---+
+    14  |...|...|
+        +---+---+
+    15  | 8 | 7 |  <- Byte Mode (V1) length ends here (Bit 8)
+        +---+---+
+    16  | 6 | 5 |
+        +---+---+
+    17  | 4 | 3 |
+        +---+---+
+    18  | 2 | 1 |  <- Character Count STARTS here (Bit 1 is MSB)
+        +---+---+
+
+    NOTE: The Length of the message depends on the encoding mode and version according to this table:
+    * +------------------+---------------+
+    * |  Encoding Mode   |  Versions 1–9 |
+    * +------------------+---------------+
+    * | NUMERIC          |    10 bits    |
+    * | ALPHANUMERIC     |    9 bits     |
+    * | BYTE (Binary)    |    8 bits     |
+    * | KANJI            |    8 bits     |
+    * +------------------+---------------+
+    */
+
+    int lengthBits = 0;
+    if (mode == encodingModeType::NUMERIC)
+        lengthBits = 10;
+    else if (mode == encodingModeType::ALPHANUMERIC)
+        lengthBits = 9;
+    else if (mode == encodingModeType::BYTE || mode == encodingModeType::KANJI)
+        lengthBits = 8;
+
+    return readBitsFromStream(bitStream, bitIndex, lengthBits);
+}
+
+std::string QRDecoder::getMessage(const std::vector<bool> &bitStream, maskPattern pattern, encodingModeType mode, int &bitIndex, int messageLength)
+{
+    /*
+    NOTE: Each mode has a specific way to encode the message
+    * +------------------+-------------------------------+
+    * |  Mode            |    storage scheme             |
+    * +------------------+-------------------------------+
+    * | NUMERIC          |    10 bits per 3 digits       |
+    * | ALPHANUMERIC     |    11 bits per 2 characters   |
+    * | BYTE (Binary)    |    8 bits(byte)               |
+    * | KANJI            |    13 bits per character      |
+    * +------------------+-------------------------------+
+    */
+    const char *alphanumericChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+    int bitstoRead = 0;
+    if (mode == encodingModeType::NUMERIC)
+        bitstoRead = 10;
+    else if (mode == encodingModeType::ALPHANUMERIC)
+        bitstoRead = 11;
+    else if (mode == encodingModeType::BYTE)
+        bitstoRead = 8;
+    else if (mode == encodingModeType::KANJI)
+        bitstoRead = 13;
+
+    std::string messageData = "";
+    while (messageData.length() < messageLength)
+    {
+
+        int dataValue;
+        // Decode based on the mode
+        if (mode == encodingModeType::NUMERIC)
+        {
+            // 10 bits can represent 3 digits (000 to 999)
+
+            // If only one digit left, it will be represented in 4 bits
+            if (messageLength - messageData.length() == 1)
+            {
+                dataValue = readBitsFromStream(bitStream, bitIndex, 4);
+                messageData += std::to_string(dataValue);
+                break;
+            }
+            // If only two digits left, it will be represented in 7 bits
+            if (messageLength - messageData.length() == 2)
+            {
+                dataValue = readBitsFromStream(bitStream, bitIndex, 7);
+                messageData += std::to_string(dataValue);
+                break;
+            }
+            // Otherwise, we have three digits in 10 bits
+            dataValue = readBitsFromStream(bitStream, bitIndex, bitstoRead);
+            messageData += std::to_string(dataValue);
+        }
+        if (mode == encodingModeType::ALPHANUMERIC)
+        {
+            // 11 bits represent two characters in the alphanumeric set
+            // alphanumeric set start from 0 for "0" to 44 for ":" (total 45 characters)
+            // value = 45×C1​+C2​
+            // C1 = value / 45
+            // C2 = value % 45
+            // If only one char left, it will be represented in 6 bits
+            if (messageLength - messageData.length() == 1)
+            {
+                dataValue = readBitsFromStream(bitStream, bitIndex, 6);
+                messageData += alphanumericChars[dataValue];
+                break;
+            }
+            // Otherwise, we have two chars in 11 bits
+            dataValue = readBitsFromStream(bitStream, bitIndex, 11);
+            int firstCharIndex = dataValue / 45;
+            int secondCharIndex = dataValue % 45;
+            messageData += alphanumericChars[firstCharIndex];
+            messageData += alphanumericChars[secondCharIndex];
+        }
+        if (mode == encodingModeType::BYTE)
+        {
+            // Byte mode directly maps to ASCII values
+            dataValue = readBitsFromStream(bitStream, bitIndex, 8);
+            messageData += static_cast<char>(dataValue);
+        }
+
+        if (mode == encodingModeType::KANJI)
+        {
+            // // KANJI mode uses a specific character set
+            // dataValue = readBitsFromStream(bitStream, bitIndex, 13);
+            // uint16_t sjis = QRKanjiToShiftJIS(dataValue);
+            // messageData += ShiftJISToUTF8(sjis);
+        }
+    }
+    return messageData;
 }
 
 errorCorrectionLevel QRDecoder::getErrorCorrectionLevel(const std::shared_ptr<const ZXing::BitMatrix> &bitmap)
@@ -174,66 +295,6 @@ maskPattern QRDecoder::getMaskPattern(const std::shared_ptr<const ZXing::BitMatr
     return static_cast<maskPattern>((bit12 << 2) | (bit11 << 1) | (bit10 << 0));
 }
 
-int QRDecoder::getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, encodingModeType mode, maskPattern pattern, int version)
-{
-    /*
-    Col:  19  20
-        +---+---+
-    14  |...|...|
-        +---+---+
-    15  | 8 | 7 |  <- Byte Mode (V1) length ends here (Bit 8)
-        +---+---+
-    16  | 6 | 5 |
-        +---+---+
-    17  | 4 | 3 |
-        +---+---+
-    18  | 2 | 1 |  <- Character Count STARTS here (Bit 1 is MSB)
-        +---+---+
-
-    NOTE: The Length of the message depends on the encoding mode and version according to this table:
-    * +------------------+---------------+
-    * |  Encoding Mode   |  Versions 1–9 |
-    * +------------------+---------------+
-    * | NUMERIC          |    10 bits    |
-    * | ALPHANUMERIC     |    9 bits     |
-    * | BYTE (Binary)    |    8 bits     |
-    * | KANJI            |    8 bits     |
-    * +------------------+---------------+
-    */
-
-    int bitsToRead = 0;
-    if (mode == encodingModeType::NUMERIC)
-        bitsToRead = 10;
-    else if (mode == encodingModeType::ALPHANUMERIC)
-        bitsToRead = 9;
-    else if (mode == encodingModeType::BYTE || mode == encodingModeType::KANJI)
-        bitsToRead = 8;
-
-    int size = bitmap->height();
-    int lengthValue = 0;
-    int bitsCollected = 0;
-
-    // Start tracking right above the 4-bit mode indicator
-    int row = size - 3;
-    int col = size - 1;
-
-    while (bitsCollected < bitsToRead)
-    {
-        for (int i = 0; i < 2 && bitsCollected < bitsToRead; ++i)
-        {
-            int activeCol = col - i;
-
-            bool rawBit = bitmap->get(activeCol, row);
-            bool unmaskedBit = unmaskPixel(row, activeCol, pattern, rawBit);
-            lengthValue = (lengthValue << 1) | unmaskedBit;
-            bitsCollected++;
-        }
-
-        row--;
-    }
-    return lengthValue;
-}
-
 std::vector<bool> QRDecoder::readDataBits(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, maskPattern pattern, int version)
 {
     std::vector<bool> bitStream;
@@ -279,36 +340,25 @@ std::vector<bool> QRDecoder::readDataBits(const std::shared_ptr<const ZXing::Bit
 
 void QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap)
 {
-    maskPattern pattern = getMaskPattern(bitmap);
-    errorCorrectionLevel level = getErrorCorrectionLevel(bitmap);
     int currentVersion = (bitmap->height() - 17) / 4;
 
-    // -----
-    // 1. Extract EVERYTHING into a single sequential bit stream
+    // Step 1: Extract Format Information
+    maskPattern pattern = getMaskPattern(bitmap);
+    errorCorrectionLevel level = getErrorCorrectionLevel(bitmap);
+
+    // Step 2: Get the data as a stream of bits
     std::vector<bool> bitStream = readDataBits(bitmap, pattern, currentVersion);
-    int bitIndex = 0; // Our parsing cursor
 
-    // 2. Read 4 bits for Encoding Mode
-    int modeValue = readBitsFromStream(bitStream, bitIndex, 4);
-    encodingModeType mode = static_cast<encodingModeType>(modeValue);
+    // Step 3: Get the encoding mode (first 4 bits of the data stream)
+    int bitIndex = 0; // Track our position
+    encodingModeType mode = getEncodingMode(bitStream, pattern, bitIndex);
 
-    // 3. Determine how many bits represent the message length
-    int bitsToReadForLength = 0;
-    if (mode == encodingModeType::NUMERIC)
-        bitsToReadForLength = 10;
-    else if (mode == encodingModeType::ALPHANUMERIC)
-        bitsToReadForLength = 9;
-    else if (mode == encodingModeType::BYTE || mode == encodingModeType::KANJI)
-        bitsToReadForLength = 8;
+    // Step 4: Get the message length based on the encoding mode
+    int messageLength = getMessageLength(bitStream, pattern, mode, bitIndex);
 
-    int length = readBitsFromStream(bitStream, bitIndex, bitsToReadForLength);
+    // Step 5: Get the actual message
+    std::string messageData = getMessage(bitStream, pattern, mode, bitIndex, messageLength);
 
-        std::println("Encoding Mode: {}", static_cast<int>(modeValue));
-    std::println("Message Length: {}", length);
-
-    //=============================================
-    printf("--------------------------------------------------\n");
-
-    std::println("Mask Pattern: {}", static_cast<int>(pattern));
-    std::println("Error Correction Level: {}", static_cast<int>(level));
+    // Output the results
+    std::cout << "Decoded Message: " << messageData << std::endl;
 }

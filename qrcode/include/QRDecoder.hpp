@@ -37,10 +37,11 @@ enum class maskPattern
 class QRDecoder
 {
 
-    encodingModeType getEncodingMode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, maskPattern pattern);
+    encodingModeType getEncodingMode(const std::vector<bool> &bitStream, maskPattern pattern, int &bitIndex);
     errorCorrectionLevel getErrorCorrectionLevel(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
     maskPattern getMaskPattern(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
-    int getMessageLength(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, encodingModeType mode, maskPattern pattern, int version);
+    int getMessageLength(const std::vector<bool> &bitStream, maskPattern pattern, encodingModeType mode, int &bitIndex);
+    std::string getMessage(const std::vector<bool> &bitStream, maskPattern pattern, encodingModeType mode, int &bitIndex, int messageLength);
     std::vector<bool> readDataBits(const std::shared_ptr<const ZXing::BitMatrix> &bitmap, maskPattern pattern, int version);
 
 public:
