@@ -51,19 +51,19 @@ int main(int argc, char **argv)
 
     // Draw bitmap to show that it is exactly the QR Code we read in.
     // You can delete this code.
-    std::println("bitmap:");
-    for (auto i : std::views::iota(0, 21))
-    {
-        for (auto j : std::views::iota(0, 21))
-        {
-            bitmap->get(j, i) == true ? std::print("■ ") : std::print("  ");
-        }
-        std::println("");
-    }
+    // std::println("bitmap:");
+    // for (auto i : std::views::iota(0, 21))
+    // {
+    //     for (auto j : std::views::iota(0, 21))
+    //     {
+    //         bitmap->get(j, i) == true ? std::print("■ ") : std::print("  ");
+    //     }
+    //     std::println("");
+    // }
 
     // You decoder goes here.
     QRDecoder decoder;
-    decoder.decode(std::move(bitmap));
+    std::string message = decoder.decode(std::move(bitmap));
 
     // You can compare your results using the solution below.
     ReaderOptions options;
@@ -75,5 +75,9 @@ int main(int argc, char **argv)
         .isPure(true)
         .returnErrors(true);
     auto barcodes = ReadBarcodes(image, options);
-    std::println("{}", barcodes[0].text());
+    std::println("Ground Truth: {}", barcodes[0].text());
+    std::println("Decoded Message: {}", message);
+    message == barcodes[0].text() ? std::println("Success! ✅") : std::println("Failure! ❌");
+
+    return 0;
 }
