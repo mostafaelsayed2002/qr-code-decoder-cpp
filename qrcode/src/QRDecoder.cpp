@@ -219,9 +219,9 @@ void QRDecoder::deInterleave()
 
     // Convert the bytestream back to bitstream again
     bitStream_.clear();
-    for (int b : byteStream)
-        for (int b = BYTE - 1; b >= 0; --b)
-            bitStream_.push_back((b >> b) & 1);
+    for (int byte : byteStream)
+        for (int bit = BYTE - 1; bit >= 0; --bit)
+            bitStream_.push_back((byte >> bit) & 1);
 
     bitIndex_ = 0;
 }
@@ -330,7 +330,7 @@ std::string QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bit
 
     extractFormatInfo();
     extractDataBits();
-    deinterleaveCodewords();
+    deInterleave();
     extractEncodingMode();
     extractMessageLength();
     int size = bitmap->width();
