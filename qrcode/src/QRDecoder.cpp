@@ -260,6 +260,7 @@ void QRDecoder::extractMessageLength()
         break;
     default:
         lengthBits = 0;
+        break;
     }
     messageLength_ = readBits(lengthBits);
 }
@@ -360,10 +361,21 @@ std::string QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bit
     extractFormatInfo();
     extractDataBits();
     deInterleave();
-    extractEncodingMode();
-    extractMessageLength();
-    int size = bitmap->width();
-    int version = (size - 17) / 4; // This converts 21 -> 1, 25 -> 2, 29 -> 3, 33 -> 4
+
+    std::string message;
+
+    // Handle Cases with Multiple Encoding Modes
+    while (bitIndex_ + 4 <= bitStream_.size())
+    {
+        extractEncodingMode(); // sets currentMode_
+        if (currentMode_ == EncodingMode::END_OF_MESSAGE)
+            break;
+
+        extractMessageLength();
+
+        message += buildMessage();
+    }
+    return message;
 
     return buildMessage();
 }
