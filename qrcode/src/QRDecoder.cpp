@@ -1,6 +1,8 @@
 #include "QRDecoder.hpp"
 #include <string>
 #include <iostream>
+#include <TextDecoder.h>
+#include <CharacterSet.h>
 
 QRDecoder::QRDecoder() : bitIndex_(0), currentVersion_(0), messageLength_(0) {}
 
@@ -267,10 +269,11 @@ std::string QRDecoder::buildMessage()
     const char *alphanumericChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
     std::string messageData = "";
 
-    while (messageData.length() < messageLength_)
+    size_t charsDone = 0;
+    while (charsDone < messageLength_)
     {
         int dataValue;
-        int remainingChars = messageLength_ - messageData.length();
+        int remainingChars = messageLength_ - charsDone;
 
         if (currentMode_ == EncodingMode::NUMERIC)
         {
@@ -278,6 +281,7 @@ std::string QRDecoder::buildMessage()
             {
                 dataValue = readBits(NUMERIC_BITS_1_DIGIT);
                 messageData += std::to_string(dataValue);
+                charsDone += 1;
                 break;
             }
             if (remainingChars == 2)
@@ -287,6 +291,7 @@ std::string QRDecoder::buildMessage()
                 if (digits.length() == 1)
                     digits = "0" + digits;
                 messageData += digits;
+                charsDone += 2;
                 break;
             }
             dataValue = readBits(NUMERIC_BITS_3_DIGITS);
@@ -294,6 +299,7 @@ std::string QRDecoder::buildMessage()
             while (digits.length() < 3)
                 digits = "0" + digits;
             messageData += digits;
+            charsDone += 3;
         }
         else if (currentMode_ == EncodingMode::ALPHANUMERIC)
         {
@@ -301,21 +307,44 @@ std::string QRDecoder::buildMessage()
             {
                 dataValue = readBits(ALPHANUMERIC_BITS_1_CHAR);
                 messageData += alphanumericChars[dataValue];
+                charsDone += 1;
                 break;
             }
             dataValue = readBits(ALPHANUMERIC_BITS_2_CHARS);
             messageData += alphanumericChars[dataValue / ALPHANUMERIC_RADIX];
             messageData += alphanumericChars[dataValue % ALPHANUMERIC_RADIX];
+            charsDone += 2;
         }
         else if (currentMode_ == EncodingMode::BYTE)
         {
             dataValue = readBits(BYTE_BITS_PER_CHAR);
             messageData += static_cast<char>(dataValue);
+            charsDone += 1;
         }
         else if (currentMode_ == EncodingMode::KANJI)
         {
-            // Placeholder for Kanji implementation
-            break;
+            dataValue = readBits(KANJI_BITS_PER_CHAR);
+
+            // Undo the *0xC0 packing back into a two-byte value.
+            int msb = dataValue / 0xC0;
+            int lsb = dataValue % 0xC0;
+            int shiftJIS = (msb << 8) | lsb;
+
+            // Add back the offset that was subtracted during encoding.
+            if (shiftJIS < 0x1F00)
+                shiftJIS += 0x8140;
+            else
+                shiftJIS += 0xC140;
+
+            // The two bytes above are Shift-JIS; convert to UTF-8 so the
+            // decoded message matches the (UTF-8) ground truth and prints
+            // correctly, instead of emitting raw Shift-JIS bytes.
+            const uint8_t sjisBytes[2] = {
+                static_cast<uint8_t>((shiftJIS >> 8) & 0xFF),
+                static_cast<uint8_t>(shiftJIS & 0xFF)};
+            messageData += ZXing::BytesToUtf8(
+                ZXing::ByteView(sjisBytes, 2), ZXing::CharacterSet::Shift_JIS);
+            charsDone += 1;
         }
     }
     return messageData;

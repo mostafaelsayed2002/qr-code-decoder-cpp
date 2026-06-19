@@ -7,4 +7,6 @@
 /build
 *.json
 
-qrcode/test_images
+qrcode/tests/test_images
+qrcode/tests/test_images/*
+qrcode/build

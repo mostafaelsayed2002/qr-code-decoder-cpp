@@ -134,7 +134,7 @@ void runBatchTestForVersion(int version)
     QRDecoder decoder;
 
     // Use your exact absolute path so it never fails, regardless of where the terminal is!
-    std::string basePath = "/Users/mac/Desktop/itc26project-go37jaw/qrcode/test_images/";
+    std::string basePath = "/Users/mac/Desktop/itc26project-go37jaw/qrcode/tests/test_images/";
 
     // 1. Open the truth text file
     std::string truthFilePath = basePath + "version" + std::to_string(version) + "_truth.txt";
