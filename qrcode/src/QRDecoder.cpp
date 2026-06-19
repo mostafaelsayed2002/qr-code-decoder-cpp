@@ -1,5 +1,6 @@
 #include "QRDecoder.hpp"
 #include <string>
+#include <iostream>
 
 QRDecoder::QRDecoder() : bitIndex_(0), currentVersion_(0), messageLength_(0) {}
 
@@ -63,28 +64,28 @@ bool QRDecoder::unmaskPixel(int row, int col, bool rawBit) const
     switch (currentPattern_)
     {
     case MaskPattern::PATTERN000:
-        maskCondition = ((row + col) % 2 == 0);
-        break;
-    case MaskPattern::PATTERN001:
-        maskCondition = (row % 2 == 0);
-        break;
-    case MaskPattern::PATTERN010:
-        maskCondition = (col % 3 == 0);
-        break;
-    case MaskPattern::PATTERN011:
-        maskCondition = ((row + col) % 3 == 0);
-        break;
-    case MaskPattern::PATTERN100:
-        maskCondition = ((row / 2 + col / 3) % 2 == 0);
-        break;
-    case MaskPattern::PATTERN101:
         maskCondition = (((row * col) % 2 + (row * col) % 3) == 0);
         break;
+    case MaskPattern::PATTERN001:
+        maskCondition = ((row / 2 + col / 3) % 2 == 0);
+        break;
+    case MaskPattern::PATTERN010:
+        maskCondition = ((((row * col) % 3) + row + col) % 2) == 0;
+        break;
+    case MaskPattern::PATTERN011:
+        maskCondition = ((((row * col) % 3) + row * col) % 2 == 0);
+        break;
+    case MaskPattern::PATTERN100:
+        maskCondition = ((row % 2) == 0);
+        break;
+    case MaskPattern::PATTERN101:
+        maskCondition = ((row + col) % 2 == 0);
+        break;
     case MaskPattern::PATTERN110:
-        maskCondition = ((((row * col) % 3 + row * col) % 2) == 0);
+        maskCondition = ((row + col) % 3 == 0);
         break;
     case MaskPattern::PATTERN111:
-        maskCondition = ((((row * col) % 3 + row + col) % 2) == 0);
+        maskCondition = ((col % 3) == 0);
         break;
     }
     return rawBit ^ maskCondition;
@@ -111,28 +112,19 @@ void QRDecoder::extractFormatInfo()
             - Bit 11 -> get(3, 8)
             - Bit 10 -> get(4, 8)
 
-            NOTE: The entire 15-bit format information must be unmasked by
-            XORing it with the pattern 0b101010000010010 (0x5412).
 
-                1   0   1   0   1   0  0  0  0  0  1  0  0  1  0
-            XOR
-                b14 b13 b12 b11 b10 b9 b8 b7 b6 b5 b4 b3 b2 b1 b0
-                │   │   │   │   │
-                │   │   └───┴───┴── Mask Pattern (b12^1, b11^0, b10^1)
-                └───┴────────────── Error Correction (b14^1, b13^0)
-
-                (b9 ... b0 = BCH error correction bits, not used here)
     */
 
     // Error Correction Level (Bits 14 & 13)
-    int bit14 = currentBitmap_->get(0, FORMAT_INFO_COORD) ^ 1;
-    int bit13 = currentBitmap_->get(1, FORMAT_INFO_COORD) ^ 0;
-    currentECL_ = static_cast<ErrorCorrectionLevel>((bit14 << 1) | (bit13 << 0));
+    int bit14 = currentBitmap_->get(0, FORMAT_INFO_COORD);
+    int bit13 = currentBitmap_->get(1, FORMAT_INFO_COORD);
 
     // Mask Pattern (Bits 12, 11, 10)
-    int bit12 = currentBitmap_->get(2, FORMAT_INFO_COORD) ^ 1;
-    int bit11 = currentBitmap_->get(3, FORMAT_INFO_COORD) ^ 0;
-    int bit10 = currentBitmap_->get(4, FORMAT_INFO_COORD) ^ 1;
+    int bit12 = currentBitmap_->get(2, FORMAT_INFO_COORD);
+    int bit11 = currentBitmap_->get(3, FORMAT_INFO_COORD);
+    int bit10 = currentBitmap_->get(4, FORMAT_INFO_COORD);
+
+    currentECL_ = static_cast<ErrorCorrectionLevel>((bit14 << 1) | (bit13 << 0));
     currentPattern_ = static_cast<MaskPattern>((bit12 << 2) | (bit11 << 1) | (bit10 << 0));
 }
 
@@ -164,6 +156,74 @@ void QRDecoder::extractDataBits()
         }
         up = !up;
     }
+}
+
+void QRDecoder::deInterleave()
+{
+    /*
+     * Number of blocks per version and ECL level
+     * +---------+---+---+---+---+
+     * | Version | L | M | Q | H |
+     * +---------+---+---+---+---+
+     * |    1    | 1 | 1 | 1 | 1 |
+     * |    2    | 1 | 1 | 1 | 1 |
+     * |    3    | 1 | 1 | 2 | 2 |
+     * |    4    | 1 | 2 | 2 | 4 |
+     * +---------+---+---+---+---+
+     * Each block has the same number of bytes (for our supported versions)
+     * block Number = byteNumber % numBlocks
+     * byte Position within Block = byteNumber / numBlocks
+     *
+     * Steps to get the correct order of bytes:
+     * 1. Convert the bitstream to bytestream.
+     * 2. De-interleave the bytestream to get the correct order of bytes.
+     * 3. Convert the bytestream back to bitstream to be able to support different encoding modes
+     */
+
+    InterleaveInfo info = INTERLEAVE_TABLE[currentVersion_][static_cast<int>(currentECL_)];
+
+    // There is only one block, no interleaving
+    if (info.numBlocks <= 1)
+        return;
+
+    int numBytesPerBlock = info.numBytesPerBlock;
+    int numBlocks = info.numBlocks;
+    int totalNumBytes = numBytesPerBlock * numBlocks;
+
+    // Convert bitstream to bytestream
+    std::vector<int> unorderByteStream;
+    for (size_t i = 0; i + BYTE <= bitStream_.size(); i += BYTE)
+    {
+        int byte = 0;
+        for (int b = 0; b < BYTE; ++b)
+            byte = (byte << 1) | bitStream_[i + b];
+        unorderByteStream.push_back(byte);
+    }
+
+    // De-interleave the bytestream to get the correct order of bytes
+
+    std::vector<int> byteStream(totalNumBytes);
+    for (int position = 0; position < numBytesPerBlock; ++position)
+    {
+        for (int block = 0; block < numBlocks; ++block)
+        {
+
+            // Similar to Cuda programming: selecting thread inside block and block inside grid.
+            // int row = blockIdx.y * blockDim.y + threadIdx.y;
+
+            int interleavedIndex = position * numBlocks + block;
+
+            byteStream[block * numBytesPerBlock + position] = unorderByteStream[interleavedIndex];
+        }
+    }
+
+    // Convert the bytestream back to bitstream again
+    bitStream_.clear();
+    for (int b : byteStream)
+        for (int b = BYTE - 1; b >= 0; --b)
+            bitStream_.push_back((b >> b) & 1);
+
+    bitIndex_ = 0;
 }
 
 void QRDecoder::extractEncodingMode()
@@ -270,8 +330,11 @@ std::string QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bit
 
     extractFormatInfo();
     extractDataBits();
+    deinterleaveCodewords();
     extractEncodingMode();
     extractMessageLength();
+    int size = bitmap->width();
+    int version = (size - 17) / 4; // This converts 21 -> 1, 25 -> 2, 29 -> 3, 33 -> 4
 
     return buildMessage();
 }

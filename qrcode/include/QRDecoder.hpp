@@ -20,7 +20,7 @@ enum class ErrorCorrectionLevel
 {
     H, // 00  30%
     Q, // 01  25%
-    M, // 00  15%
+    M, // 10  15%
     L  // 11  7%
 };
 
@@ -80,6 +80,25 @@ private:
     static constexpr int LENGTH_BITS_BYTE = 8;
     static constexpr int LENGTH_BITS_KANJI = 8;
 
+    // --- Interleaving
+    static constexpr int BYTE = 8;
+
+    struct InterleaveInfo
+    {
+        int numBytesPerBlock;
+        int numBlocks;
+    };
+
+    // Number of blocks and bytes per block varies based on V and ECL. As the following:
+    static constexpr InterleaveInfo INTERLEAVE_TABLE[5][4] = {
+        // {H,        Q,        M,        L       }
+        {{0, 0}, {0, 0}, {0, 0}, {0, 0}},     // V0 (unused) -- just to make the indexing clear
+        {{9, 1}, {13, 1}, {16, 1}, {19, 1}},  // V1
+        {{16, 1}, {22, 1}, {28, 1}, {34, 1}}, // V2
+        {{13, 2}, {17, 2}, {44, 1}, {55, 1}}, // V3
+        {{9, 4}, {24, 2}, {32, 2}, {80, 1}},  // V4
+    };
+
     // --- Internal State ---
     std::shared_ptr<const ZXing::BitMatrix> currentBitmap_;
     std::vector<bool> bitStream_;
@@ -98,6 +117,7 @@ private:
     // --- Processing Pipeline ---
     void extractFormatInfo();
     void extractDataBits();
+    void deInterleave();
     void extractEncodingMode();
     void extractMessageLength();
     std::string buildMessage();

@@ -43,6 +43,22 @@ int main(int argc, char **argv)
     // Crop size is always 4 in the test cases.
     // Change the version if you are not reading Version 1.
     int version = 1;
+    if (width == 29)
+    {
+        version = 1;
+    }
+    if (width == 33)
+    {
+        version = 2;
+    }
+    if (width == 37)
+    {
+        version = 3;
+    }
+    if (width == 41)
+    {
+        version = 4;
+    }
     auto size = 17 + 4 * version;
     auto cropped = image.cropped(4, 4, size, size);
 
