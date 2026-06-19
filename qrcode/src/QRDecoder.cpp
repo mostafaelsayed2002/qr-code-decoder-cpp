@@ -160,6 +160,43 @@ void QRDecoder::extractDataBits()
     }
 }
 
+// void QRDecoder::applyErrorCorrection()
+// {
+//     // Reed-Solomon correction for single-block codes (all of version 1, and the
+//     // single-block version 2-4 / ECL combinations). Multi-block codes interleave
+//     // several RS blocks, which must be split apart in deInterleave() first, so
+//     // they are left untouched here.
+//     InterleaveInfo info = INTERLEAVE_TABLE[currentVersion_][static_cast<int>(currentECL_)];
+//     if (info.numBlocks != 1)
+//         return;
+
+//     int totalBytes = static_cast<int>(bitStream_.size()) / BYTE;
+//     int dataBytes = info.numBytesPerBlock;
+//     int ecBytes = totalBytes - dataBytes;
+//     if (ecBytes <= 0)
+//         return;
+
+//     // Pack the bitstream into codeword bytes (MSB first).
+//     std::vector<std::uint8_t> codeword(totalBytes);
+//     for (int b = 0; b < totalBytes; ++b)
+//     {
+//         std::uint8_t value = 0;
+//         for (int k = 0; k < BYTE; ++k)
+//             value = (value << 1) | bitStream_[b * BYTE + k];
+//         codeword[b] = value;
+//     }
+
+//     auto corrected = reedSolomon_.correct(codeword, ecBytes);
+//     if (!corrected)
+//         return; // unrecoverable: leave the raw bits for a best-effort decode
+
+//     // Unpack the corrected codewords back into the bitstream.
+//     for (int b = 0; b < totalBytes; ++b)
+//         for (int k = 0; k < BYTE; ++k)
+//             bitStream_[b * BYTE + k] = ((*corrected)[b] >> (BYTE - 1 - k)) & 1;
+//     bitIndex_ = 0;
+// }
+
 void QRDecoder::deInterleave()
 {
     /*
@@ -360,6 +397,7 @@ std::string QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bit
 
     extractFormatInfo();
     extractDataBits();
+    // applyErrorCorrection();
     deInterleave();
 
     std::string message;

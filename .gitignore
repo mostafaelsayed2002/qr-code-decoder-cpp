@@ -10,3 +10,6 @@
 qrcode/tests/test_images
 qrcode/tests/test_images/*
 qrcode/build
+
+# Generated API documentation
+qrcode/docs/

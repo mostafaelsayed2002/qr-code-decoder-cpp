@@ -1,0 +1,36 @@
+# Doxygen configuration for the QR-code decoder.
+# Generate docs with:  doxygen Doxyfile   (output lands in docs/html/index.html)
+
+PROJECT_NAME           = "QR Code Decoder"
+PROJECT_BRIEF          = "Model-2 QR decoder (versions 1-4) with Reed-Solomon error correction"
+OUTPUT_DIRECTORY       = docs
+
+# Sources to scan.
+INPUT                  = include src main.cpp README.md
+FILE_PATTERNS          = *.hpp *.cpp
+RECURSIVE              = YES
+USE_MDFILE_AS_MAINPAGE = README.md
+
+# Extract everything, including the private pipeline methods that tell the
+# design story.
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES
+EXTRACT_STATIC         = YES
+
+# Treat the first sentence of a comment as the brief description.
+JAVADOC_AUTOBRIEF      = YES
+QT_AUTOBRIEF           = YES
+
+# Output: HTML only, no LaTeX.
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+
+# Nicer source browsing.
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+# Quieter output.
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = NO

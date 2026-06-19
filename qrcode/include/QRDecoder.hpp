@@ -1,3 +1,12 @@
+/**
+ * @file QRDecoder.hpp
+ * @brief Decoder for model-2 QR codes (versions 1-4) from a binarized bitmap.
+ *
+ * The decoder turns a @c ZXing::BitMatrix into the original text. It runs a
+ * fixed pipeline: read the format information, walk the data modules, undo the
+ * mask, de-interleave the blocks, then read the mode, length, and message.
+ * Numeric, alphanumeric, byte, and kanji modes are supported.
+ */
 #ifndef QRDECODER_HPP
 #define QRDECODER_HPP
 
@@ -6,24 +15,42 @@
 #include <string>
 #include <BitMatrix.h>
 #include <gtest/gtest_prod.h>
+// #include "ReedSolomon.hpp"
 
+/**
+ * @brief QR encoding mode, as stored in the 4-bit mode indicator.
+ *
+ * The numeric values are the on-wire bit patterns defined by the QR standard.
+ */
 enum class EncodingMode
 {
-    END_OF_MESSAGE = 0,
-    NUMERIC = 1,
-    ALPHANUMERIC = 2,
-    BYTE = 4,
-    KANJI = 8,
+    END_OF_MESSAGE = 0, ///< Terminator: no more data follows.
+    NUMERIC = 1,        ///< Digits 0-9, packed 3 per 10 bits.
+    ALPHANUMERIC = 2,   ///< 45-character set, packed 2 per 11 bits.
+    BYTE = 4,           ///< Raw 8-bit bytes (e.g. UTF-8 / Latin-1 text).
+    KANJI = 8,          ///< Shift-JIS double-byte characters, 13 bits each.
 };
 
+/**
+ * @brief Error-correction level, ordered to match the 2-bit format value.
+ *
+ * Higher levels devote more codewords to recovery: H ~30%, Q ~25%,
+ * M ~15%, L ~7%.
+ */
 enum class ErrorCorrectionLevel
 {
-    H, // 00  30%
-    Q, // 01  25%
-    M, // 10  15%
-    L  // 11  7%
+    H, ///< 00 - ~30% recovery.
+    Q, ///< 01 - ~25% recovery.
+    M, ///< 10 - ~15% recovery.
+    L  ///< 11 - ~7% recovery.
 };
 
+/**
+ * @brief The eight data-masking patterns defined by the QR standard.
+ *
+ * Each value selects a boolean condition over (row, col); the data modules are
+ * XOR-ed with that condition to even out the black/white distribution.
+ */
 enum class MaskPattern
 {
     PATTERN000,
@@ -36,6 +63,14 @@ enum class MaskPattern
     PATTERN111
 };
 
+/**
+ * @brief Decodes a QR-code bitmap into its original text message.
+ *
+ * Construct once and call @ref decode for each bitmap. The class keeps the
+ * per-decode state (current bitmap, extracted bit stream, version, mask, ECL,
+ * mode, length) as private members; @ref resetState clears it at the start of
+ * every call so a single instance can decode many codes in turn.
+ */
 class QRDecoder
 {
 private:
@@ -108,6 +143,7 @@ private:
     ErrorCorrectionLevel currentECL_;
     EncodingMode currentMode_;
     int messageLength_;
+    // ReedSolomon reedSolomon_;
 
     // --- Stateful Helper Methods ---
     int readBits(int numBits);
@@ -117,6 +153,7 @@ private:
     // --- Processing Pipeline ---
     void extractFormatInfo();
     void extractDataBits();
+    // void applyErrorCorrection();
     void deInterleave();
     void extractEncodingMode();
     void extractMessageLength();
@@ -128,6 +165,12 @@ public:
     QRDecoder();
     ~QRDecoder();
 
+    /**
+     * @brief Decodes a single QR-code bitmap.
+     * @param bitmap Binarized QR matrix (true = black module), with the quiet
+     *               zone already cropped away. Versions 1-4 are supported.
+     * @return The decoded message, or an empty string if @p bitmap is null.
+     */
     std::string decode(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
 };
 
