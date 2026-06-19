@@ -6,3 +6,5 @@
 .vscode/
 /build
 *.json
+
+qrcode/test_images
