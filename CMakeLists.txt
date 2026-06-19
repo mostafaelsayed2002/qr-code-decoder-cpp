@@ -16,6 +16,10 @@ set(PROJECT_TOPIC
 set_property(CACHE PROJECT_TOPIC PROPERTY STRINGS NOT_SELECTED QRCODE VIGENERE
                                           PI)
 
+
+# --- Testing ---
+enable_testing()
+
 if(PROJECT_TOPIC STREQUAL NOT_SELECTED)
   message(FATAL_ERROR "Please select a topic.")
 elseif(PROJECT_TOPIC STREQUAL QRCODE)
