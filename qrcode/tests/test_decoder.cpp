@@ -6,7 +6,7 @@
 #include <stb_image.h>
 
 #define STB_IMAGE_IMPLEMENTATION
-#include <stb_image.h>
+
 
 TEST(QRDecoderTest, UnmasksPixelsCorrectly)
 {
@@ -128,12 +128,11 @@ TEST(QRDecoderTest, BuildsNumericMessage)
 
 //=================================
 
-// --- THE MASTER BATCH HELPER ---
 void runBatchTestForVersion(int version)
 {
     QRDecoder decoder;
 
-    // Use your exact absolute path so it never fails, regardless of where the terminal is!
+   
     std::string basePath = "/Users/mac/Desktop/itc26project-go37jaw/qrcode/tests/test_images/";
 
     // 1. Open the truth text file
@@ -150,7 +149,9 @@ void runBatchTestForVersion(int version)
         std::string imagePath = basePath + "version" + std::to_string(version) + "/" + std::to_string(i) + ".png";
 
         // Load the image
-        int width, height, channels;
+        int width;
+        int height;
+        int channels;
         std::unique_ptr<stbi_uc, void (*)(void *)> buffer(
             stbi_load(imagePath.c_str(), &width, &height, &channels, 0),
             stbi_image_free);
@@ -165,12 +166,12 @@ void runBatchTestForVersion(int version)
         ZXing::ImageView image{buffer.get(), width, height, ImageFormatFromChannels.at(channels)};
 
         // Dynamically calculate the crop size based on the QR version
-        int size = 17 + 4 * version;
+        int size = 17 + (4 * version);
         auto cropped = image.cropped(4, 4, size, size);
         auto bitmap = std::make_unique<ZXing::HybridBinarizer>(cropped)->getBlackMatrix();
 
         // Run the decoder and assert it matches the Python text exactly
-        std::string result = decoder.decode(std::move(bitmap));
+        std::string result = decoder.decode(bitmap);
         EXPECT_EQ(result, expectedText) << "❌ Failed at Version " << version << ", Image " << i << ".png";
 
         i++;
