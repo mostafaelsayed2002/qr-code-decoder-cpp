@@ -2,17 +2,9 @@
 #include <HybridBinarizer.h>
 #include <ZXingCpp.h>
 #include <qrcode/QRBitMatrixParser.h>
-
-#include <bitset>
-#include <cstdint>
 #include <iostream>
 #include <print>
-#include <ranges>
 #include <string>
-
-/**
- New Includes
-**/
 
 #include "QRDecoder.hpp"
 
@@ -29,7 +21,9 @@ int main(int argc, char **argv)
         return 1;
     }
     std::string filePath = argv[1];
-    int width, height, channels;
+    int width;
+    int height;
+    int channels;
 
     std::unique_ptr<stbi_uc, void (*)(void *)> buffer(
         stbi_load(filePath.c_str(), &width, &height, &channels, 0),
@@ -40,46 +34,20 @@ int main(int argc, char **argv)
     ImageView image{buffer.get(), width, height,
                     ImageFormatFromChannels.at(channels)};
 
-    // Crop size is always 4 in the test cases.
-    // Change the version if you are not reading Version 1.
-    int version = 1;
-    if (width == 29)
-    {
-        version = 1;
-    }
-    if (width == 33)
-    {
-        version = 2;
-    }
-    if (width == 37)
-    {
-        version = 3;
-    }
-    if (width == 41)
-    {
-        version = 4;
-    }
-    auto size = 17 + 4 * version;
+    // The quiet zone is 4 modules wide; crop it off to get the bare module grid.
+    
+    // width = height = 17 + 4 * version 
+    // but there is quiet zone 4 pixels wide on each side
+    // width = height = 17 + 4 * version + 8
+    int version =  (width - 25) / 4;
+    auto size = 17 + (4 * version);
     auto cropped = image.cropped(4, 4, size, size);
 
     // bitmap is a matrix of bool (true: black, false: white).
     auto bitmap = std::make_unique<HybridBinarizer>(cropped)->getBlackMatrix();
 
-    // Draw bitmap to show that it is exactly the QR Code we read in.
-    // You can delete this code.
-    // std::println("bitmap:");
-    // for (auto i : std::views::iota(0, 21))
-    // {
-    //     for (auto j : std::views::iota(0, 21))
-    //     {
-    //         bitmap->get(j, i) == true ? std::print("■ ") : std::print("  ");
-    //     }
-    //     std::println("");
-    // }
-
-    // You decoder goes here.
     QRDecoder decoder;
-    std::string message = decoder.decode(std::move(bitmap));
+    std::string message = decoder.decode(bitmap);
 
     // You can compare your results using the solution below.
     ReaderOptions options;
