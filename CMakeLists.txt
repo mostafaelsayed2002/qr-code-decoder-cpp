@@ -10,6 +10,9 @@ set(PROJECT_CXX_STANDARD
     CACHE STRING "C++ standard, available option: 20, 23")
 set_property(CACHE PROJECT_CXX_STANDARD PROPERTY STRINGS 20 23)
 
+# Export a compile_commands.json so linters / clangd know the build flags.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 set(PROJECT_TOPIC
     QRCODE
     CACHE STRING "Project topic, please select one of QRCODE, VIGENERE, PI")
