@@ -85,6 +85,8 @@ private:
     FRIEND_TEST(QRDecoderTest, ExtractsEncodingMode);
     FRIEND_TEST(QRDecoderTest, ExtractsMessageLength);
     FRIEND_TEST(QRDecoderTest, BuildsNumericMessage);
+    FRIEND_TEST(QRDecoderTest, BuildsAlphanumericMessage);
+    FRIEND_TEST(QRDecoderTest, BuildsByteMessage);
 
     // --- Grid Layout Constants ---
     static constexpr int BASE_MODULE_SIZE = 17;

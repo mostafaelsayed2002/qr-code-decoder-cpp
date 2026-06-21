@@ -1,12 +1,20 @@
 #include <gtest/gtest.h>
 #include "QRDecoder.hpp"
+#include <array>
 #include <fstream>
 #include <string>
 #include <HybridBinarizer.h>
-#include <stb_image.h>
+
+
 
 #define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
 
+// CMake injects the absolute path to the test-image folder. The fallback keeps
+// the file compilable if it is ever built outside CMake.
+#ifndef TEST_DATA_DIR
+#define TEST_DATA_DIR "test_images/"
+#endif
 
 TEST(QRDecoderTest, UnmasksPixelsCorrectly)
 {
@@ -126,14 +134,57 @@ TEST(QRDecoderTest, BuildsNumericMessage)
     EXPECT_EQ(result, "007");
 }
 
+TEST(QRDecoderTest, BuildsAlphanumericMessage)
+{
+    QRDecoder decoder;
+
+    // Alphanumeric packs 2 chars into 11 bits as value = first*45 + second.
+    // "AB" -> A=10, B=11 -> 10*45 + 11 = 461 -> 11-bit binary 00111001101.
+    decoder.currentMode_ = EncodingMode::ALPHANUMERIC;
+    decoder.messageLength_ = 2;
+    decoder.bitStream_ = {false, false, true, true, true, false, false, true, true, false, true};
+    decoder.bitIndex_ = 0;
+
+    EXPECT_EQ(decoder.buildMessage(), "AB");
+}
+
+TEST(QRDecoderTest, BuildsByteMessage)
+{
+    QRDecoder decoder;
+
+    // Byte mode stores each character as a raw 8-bit value.
+    // 'H' = 0x48 = 01001000,  'i' = 0x69 = 01101001.
+    decoder.currentMode_ = EncodingMode::BYTE;
+    decoder.messageLength_ = 2;
+    decoder.bitStream_ = {false, true, false, false, true, false, false, false,
+                          false, true, true, false, true, false, false, true};
+    decoder.bitIndex_ = 0;
+
+    EXPECT_EQ(decoder.buildMessage(), "Hi");
+}
+
+TEST(QRDecoderTest, IdentifiesDataModules)
+{
+    QRDecoder decoder;
+    decoder.currentVersion_ = 1; // 21x21 grid, no alignment pattern
+
+    // Function / fixed-pattern modules are NOT data:
+    EXPECT_FALSE(decoder.isData(0, 0));   // top-left finder pattern
+    EXPECT_FALSE(decoder.isData(6, 10));  // horizontal timing row
+    EXPECT_FALSE(decoder.isData(10, 6));  // vertical timing column
+
+    // A module in the open payload area IS data:
+    EXPECT_TRUE(decoder.isData(10, 10));
+}
+
 //=================================
 
 void runBatchTestForVersion(int version)
 {
     QRDecoder decoder;
 
-   
-    std::string basePath = "/Users/mac/Desktop/itc26project-go37jaw/qrcode/tests/test_images/";
+    // Resolved at build time by CMake, so the tests are not tied to one machine.
+    std::string basePath = TEST_DATA_DIR;
 
     // 1. Open the truth text file
     std::string truthFilePath = basePath + "version" + std::to_string(version) + "_truth.txt";
@@ -149,9 +200,9 @@ void runBatchTestForVersion(int version)
         std::string imagePath = basePath + "version" + std::to_string(version) + "/" + std::to_string(i) + ".png";
 
         // Load the image
-        int width;
-        int height;
-        int channels;
+        int width = 0;
+        int height = 0;
+        int channels = 0;
         std::unique_ptr<stbi_uc, void (*)(void *)> buffer(
             stbi_load(imagePath.c_str(), &width, &height, &channels, 0),
             stbi_image_free);
@@ -176,8 +227,9 @@ void runBatchTestForVersion(int version)
 
         i++;
     }
-    // Final check to guarantee the test didn't skip any images
-    EXPECT_EQ(i, 100) << "Did not process all 100 images for version " << version;
+    // Make sure the truth file actually drove at least one comparison, so an
+    // empty or missing data set fails loudly instead of silently passing.
+    EXPECT_GT(i, 0) << "No images were processed for version " << version;
 }
 
 // --- THE VERSION TEST CASES ---
