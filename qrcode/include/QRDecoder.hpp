@@ -10,6 +10,8 @@
 #ifndef QRDECODER_HPP
 #define QRDECODER_HPP
 
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <vector>
 #include <string>
@@ -22,12 +24,12 @@
  *
  * The numeric values are the on-wire bit patterns defined by the QR standard.
  */
-enum class EncodingMode
+enum class EncodingMode : std::uint8_t
 {
     END_OF_MESSAGE = 0, ///< Terminator: no more data follows.
     NUMERIC = 1,        ///< Digits 0-9, packed 3 per 10 bits.
     ALPHANUMERIC = 2,   ///< 45-character set, packed 2 per 11 bits.
-    BYTE = 4,           ///< Raw 8-bit bytes (e.g. UTF-8 / Latin-1 text).
+    BYTE = 4,           ///< Raw 8-bit bytes.
     KANJI = 8,          ///< Shift-JIS double-byte characters, 13 bits each.
 };
 
@@ -37,7 +39,7 @@ enum class EncodingMode
  * Higher levels devote more codewords to recovery: H ~30%, Q ~25%,
  * M ~15%, L ~7%.
  */
-enum class ErrorCorrectionLevel
+enum class ErrorCorrectionLevel : std::uint8_t
 {
     H, ///< 00 - ~30% recovery.
     Q, ///< 01 - ~25% recovery.
@@ -51,16 +53,16 @@ enum class ErrorCorrectionLevel
  * Each value selects a boolean condition over (row, col); the data modules are
  * XOR-ed with that condition to even out the black/white distribution.
  */
-enum class MaskPattern
+enum class MaskPattern : std::uint8_t
 {
-    PATTERN000,
-    PATTERN001,
-    PATTERN010,
-    PATTERN011,
-    PATTERN100,
-    PATTERN101,
-    PATTERN110,
-    PATTERN111
+    PATTERN000, ///< ((((row * col) % 2) + ((row * col) % 3)) == 0)
+    PATTERN001, ///< ((row / 2 + col / 3) % 2 == 0)
+    PATTERN010, ///< ((((row * col) % 3) + row + col) % 2) == 0
+    PATTERN011, ///< ((((row * col) % 3) + row * col) % 2 == 0)
+    PATTERN100, ///< ((row % 2) == 0)
+    PATTERN101, ///< ((row + col) % 2 == 0)
+    PATTERN110, ///< ((row + col) % 3 == 0)
+    PATTERN111  ///< ((col % 3) == 0)
 };
 
 /**
@@ -92,9 +94,12 @@ private:
     static constexpr int FORMAT_INFO_COORD = 8;
 
     // Maps version (index) to alignment pattern center coordinate.
-    // V0 and V1 don't use this, so they are 0. V2=18, V3=22, V4=26.
-    static constexpr int ALIGNMENT_CENTERS[5] = {0, 0, 18, 22, 26};
+    // V0(placeholder) and V1 don't use this, so they are 0. V2=18, V3=22, V4=26.
+    static constexpr std::array<int, 5> ALIGNMENT_CENTERS = {0, 0, 18, 22, 26};
     static constexpr int ALIGNMENT_RADIUS = 2; // Spans center-2 to center+2
+
+    // Bits in the mode indicator that starts every encoded segment.
+    static constexpr int MODE_INDICATOR_BITS = 4;
 
     // --- Decoding Radix and Length Constants ---
     static constexpr int ALPHANUMERIC_RADIX = 45;
@@ -116,7 +121,7 @@ private:
     static constexpr int LENGTH_BITS_KANJI = 8;
 
     // --- Interleaving
-    static constexpr int BYTE = 8;
+    static constexpr int BITS_PER_BYTE = 8;
 
     struct InterleaveInfo
     {
@@ -125,26 +130,25 @@ private:
     };
 
     // Number of blocks and bytes per block varies based on V and ECL. As the following:
-    static constexpr InterleaveInfo INTERLEAVE_TABLE[5][4] = {
+    static constexpr std::array<std::array<InterleaveInfo, 4>, 5> INTERLEAVE_TABLE = {{
         // {H,        Q,        M,        L       }
-        {{0, 0}, {0, 0}, {0, 0}, {0, 0}},     // V0 (unused) -- just to make the indexing clear
-        {{9, 1}, {13, 1}, {16, 1}, {19, 1}},  // V1
-        {{16, 1}, {22, 1}, {28, 1}, {34, 1}}, // V2
-        {{13, 2}, {17, 2}, {44, 1}, {55, 1}}, // V3
-        {{9, 4}, {24, 2}, {32, 2}, {80, 1}},  // V4
-    };
+        {{{0, 0}, {0, 0}, {0, 0}, {0, 0}}},     // V0 (unused) -- just to make the indexing clear
+        {{{9, 1}, {13, 1}, {16, 1}, {19, 1}}},  // V1
+        {{{16, 1}, {22, 1}, {28, 1}, {34, 1}}}, // V2
+        {{{13, 2}, {17, 2}, {44, 1}, {55, 1}}}, // V3
+        {{{9, 4}, {24, 2}, {32, 2}, {80, 1}}},  // V4
+    }};
 
     // --- Internal State ---
     std::shared_ptr<const ZXing::BitMatrix> currentBitmap_;
     std::vector<bool> bitStream_;
-    int bitIndex_;
+    std::size_t bitIndex_;
     int currentVersion_;
     MaskPattern currentPattern_;
     ErrorCorrectionLevel currentECL_;
     EncodingMode currentMode_;
-    int messageLength_;
-    // ReedSolomon reedSolomon_;
-
+    std::size_t messageLength_;
+   
     // --- Stateful Helper Methods ---
     int readBits(int numBits);
     bool isData(int row, int col) const;
@@ -162,8 +166,7 @@ private:
     void resetState(const std::shared_ptr<const ZXing::BitMatrix> &bitmap);
 
 public:
-    QRDecoder();
-    ~QRDecoder();
+    QRDecoder() = default;
 
     /**
      * @brief Decodes a single QR-code bitmap.
