@@ -1,12 +1,11 @@
 #include "QRDecoder.hpp"
+#include <array>
+#include <format>
 #include <string>
-#include <iostream>
+#include <string_view>
+
 #include <TextDecoder.h>
 #include <CharacterSet.h>
-
-QRDecoder::QRDecoder() : bitIndex_(0), currentVersion_(0), messageLength_(0) {}
-
-QRDecoder::~QRDecoder() {}
 
 void QRDecoder::resetState(const std::shared_ptr<const ZXing::BitMatrix> &bitmap)
 {
@@ -66,7 +65,7 @@ bool QRDecoder::unmaskPixel(int row, int col, bool rawBit) const
     switch (currentPattern_)
     {
     case MaskPattern::PATTERN000:
-        maskCondition = (((row * col) % 2 + (row * col) % 3) == 0);
+        maskCondition = ((((row * col) % 2) + ((row * col) % 3)) == 0);
         break;
     case MaskPattern::PATTERN001:
         maskCondition = ((row / 2 + col / 3) % 2 == 0);
@@ -160,42 +159,6 @@ void QRDecoder::extractDataBits()
     }
 }
 
-// void QRDecoder::applyErrorCorrection()
-// {
-//     // Reed-Solomon correction for single-block codes (all of version 1, and the
-//     // single-block version 2-4 / ECL combinations). Multi-block codes interleave
-//     // several RS blocks, which must be split apart in deInterleave() first, so
-//     // they are left untouched here.
-//     InterleaveInfo info = INTERLEAVE_TABLE[currentVersion_][static_cast<int>(currentECL_)];
-//     if (info.numBlocks != 1)
-//         return;
-
-//     int totalBytes = static_cast<int>(bitStream_.size()) / BYTE;
-//     int dataBytes = info.numBytesPerBlock;
-//     int ecBytes = totalBytes - dataBytes;
-//     if (ecBytes <= 0)
-//         return;
-
-//     // Pack the bitstream into codeword bytes (MSB first).
-//     std::vector<std::uint8_t> codeword(totalBytes);
-//     for (int b = 0; b < totalBytes; ++b)
-//     {
-//         std::uint8_t value = 0;
-//         for (int k = 0; k < BYTE; ++k)
-//             value = (value << 1) | bitStream_[b * BYTE + k];
-//         codeword[b] = value;
-//     }
-
-//     auto corrected = reedSolomon_.correct(codeword, ecBytes);
-//     if (!corrected)
-//         return; // unrecoverable: leave the raw bits for a best-effort decode
-
-//     // Unpack the corrected codewords back into the bitstream.
-//     for (int b = 0; b < totalBytes; ++b)
-//         for (int k = 0; k < BYTE; ++k)
-//             bitStream_[b * BYTE + k] = ((*corrected)[b] >> (BYTE - 1 - k)) & 1;
-//     bitIndex_ = 0;
-// }
 
 void QRDecoder::deInterleave()
 {
@@ -231,10 +194,10 @@ void QRDecoder::deInterleave()
 
     // Convert bitstream to bytestream
     std::vector<int> unorderByteStream;
-    for (size_t i = 0; i + BYTE <= bitStream_.size(); i += BYTE)
+    for (size_t i = 0; i + BITS_PER_BYTE <= bitStream_.size(); i += BITS_PER_BYTE)
     {
         int byte = 0;
-        for (int b = 0; b < BYTE; ++b)
+        for (int b = 0; b < BITS_PER_BYTE; ++b)
             byte = (byte << 1) | bitStream_[i + b];
         unorderByteStream.push_back(byte);
     }
@@ -250,16 +213,16 @@ void QRDecoder::deInterleave()
             // Similar to Cuda programming: selecting thread inside block and block inside grid.
             // int row = blockIdx.y * blockDim.y + threadIdx.y;
 
-            int interleavedIndex = position * numBlocks + block;
+            int interleavedIndex = (position * numBlocks) + block;
 
-            byteStream[block * numBytesPerBlock + position] = unorderByteStream[interleavedIndex];
+            byteStream[(block * numBytesPerBlock) + position] = unorderByteStream[interleavedIndex];
         }
     }
 
     // Convert the bytestream back to bitstream again
     bitStream_.clear();
     for (int byte : byteStream)
-        for (int bit = BYTE - 1; bit >= 0; --bit)
+        for (int bit = BITS_PER_BYTE - 1; bit >= 0; --bit)
             bitStream_.push_back((byte >> bit) & 1);
 
     bitIndex_ = 0;
@@ -275,7 +238,7 @@ void QRDecoder::extractEncodingMode()
         20  | 2 | 1 |  <- Bit 1 (MSB)
             +---+---+
     */
-    int modeValue = readBits(4);
+    int modeValue = readBits(MODE_INDICATOR_BITS);
     currentMode_ = static_cast<EncodingMode>(modeValue);
 }
 void QRDecoder::extractMessageLength()
@@ -304,84 +267,81 @@ void QRDecoder::extractMessageLength()
 
 std::string QRDecoder::buildMessage()
 {
-    const char *alphanumericChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
-    std::string messageData = "";
+    static constexpr std::string_view alphanumericChars =
+        "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+    std::string messageData;
 
-    size_t charsDone = 0;
+    std::size_t charsDone = 0;
     while (charsDone < messageLength_)
     {
-        int dataValue;
-        int remainingChars = messageLength_ - charsDone;
+        int remainingChars = static_cast<int>(messageLength_ - charsDone);
 
         if (currentMode_ == EncodingMode::NUMERIC)
         {
             if (remainingChars == 1)
             {
-                dataValue = readBits(NUMERIC_BITS_1_DIGIT);
+                int dataValue = readBits(NUMERIC_BITS_1_DIGIT);
                 messageData += std::to_string(dataValue);
                 charsDone += 1;
                 break;
             }
             if (remainingChars == 2)
             {
-                dataValue = readBits(NUMERIC_BITS_2_DIGITS);
-                std::string digits = std::to_string(dataValue);
-                if (digits.length() == 1)
-                    digits = "0" + digits;
-                messageData += digits;
+                int dataValue = readBits(NUMERIC_BITS_2_DIGITS);
+                messageData += std::format("{:02}", dataValue);
                 charsDone += 2;
                 break;
             }
-            dataValue = readBits(NUMERIC_BITS_3_DIGITS);
-            std::string digits = std::to_string(dataValue);
-            while (digits.length() < 3)
-                digits = "0" + digits;
-            messageData += digits;
+            int dataValue = readBits(NUMERIC_BITS_3_DIGITS);
+            messageData += std::format("{:03}", dataValue);
             charsDone += 3;
         }
         else if (currentMode_ == EncodingMode::ALPHANUMERIC)
         {
             if (remainingChars == 1)
             {
-                dataValue = readBits(ALPHANUMERIC_BITS_1_CHAR);
+                int dataValue = readBits(ALPHANUMERIC_BITS_1_CHAR);
                 messageData += alphanumericChars[dataValue];
                 charsDone += 1;
                 break;
             }
-            dataValue = readBits(ALPHANUMERIC_BITS_2_CHARS);
+            int dataValue = readBits(ALPHANUMERIC_BITS_2_CHARS);
             messageData += alphanumericChars[dataValue / ALPHANUMERIC_RADIX];
             messageData += alphanumericChars[dataValue % ALPHANUMERIC_RADIX];
             charsDone += 2;
         }
         else if (currentMode_ == EncodingMode::BYTE)
         {
-            dataValue = readBits(BYTE_BITS_PER_CHAR);
+            int dataValue = readBits(BYTE_BITS_PER_CHAR);
             messageData += static_cast<char>(dataValue);
             charsDone += 1;
         }
         else if (currentMode_ == EncodingMode::KANJI)
         {
-            dataValue = readBits(KANJI_BITS_PER_CHAR);
+            constexpr int KANJI_PACK_RADIX = 0xC0;
+            constexpr int KANJI_OFFSET_THRESHOLD = 0x1F00;
+            constexpr int KANJI_OFFSET_LOW = 0x8140;
+            constexpr int KANJI_OFFSET_HIGH = 0xC140;
+
+            int dataValue = readBits(KANJI_BITS_PER_CHAR);
 
             // Undo the *0xC0 packing back into a two-byte value.
-            int msb = dataValue / 0xC0;
-            int lsb = dataValue % 0xC0;
+            int msb = dataValue / KANJI_PACK_RADIX;
+            int lsb = dataValue % KANJI_PACK_RADIX;
             int shiftJIS = (msb << 8) | lsb;
 
             // Add back the offset that was subtracted during encoding.
-            if (shiftJIS < 0x1F00)
-                shiftJIS += 0x8140;
-            else
-                shiftJIS += 0xC140;
+            shiftJIS += (shiftJIS < KANJI_OFFSET_THRESHOLD) ? KANJI_OFFSET_LOW
+                                                            : KANJI_OFFSET_HIGH;
 
             // The two bytes above are Shift-JIS; convert to UTF-8 so the
             // decoded message matches the (UTF-8) ground truth and prints
             // correctly, instead of emitting raw Shift-JIS bytes.
-            const uint8_t sjisBytes[2] = {
-                static_cast<uint8_t>((shiftJIS >> 8) & 0xFF),
-                static_cast<uint8_t>(shiftJIS & 0xFF)};
+            const std::array<std::uint8_t, 2> sjisBytes = {
+                static_cast<std::uint8_t>((shiftJIS >> 8) & 0xFF),
+                static_cast<std::uint8_t>(shiftJIS & 0xFF)};
             messageData += ZXing::BytesToUtf8(
-                ZXing::ByteView(sjisBytes, 2), ZXing::CharacterSet::Shift_JIS);
+                ZXing::ByteView(sjisBytes.data(), 2), ZXing::CharacterSet::Shift_JIS);
             charsDone += 1;
         }
     }
@@ -402,8 +362,8 @@ std::string QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bit
 
     std::string message;
 
-    // Handle Cases with Multiple Encoding Modes
-    while (bitIndex_ + 4 <= bitStream_.size())
+    // A QR code may carry several segments, each with its own mode + length.
+    while (bitIndex_ + MODE_INDICATOR_BITS <= bitStream_.size())
     {
         extractEncodingMode(); // sets currentMode_
         if (currentMode_ == EncodingMode::END_OF_MESSAGE)
@@ -414,6 +374,4 @@ std::string QRDecoder::decode(const std::shared_ptr<const ZXing::BitMatrix> &bit
         message += buildMessage();
     }
     return message;
-
-    return buildMessage();
 }
